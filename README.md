@@ -111,6 +111,10 @@ ports that only exist when a dock or a USB-C device is attached. Use the kernel'
   monitor then keeps the top bar and new windows during Extend.
 - **Quit the app when leaving** ("Quit app on host PC after ending stream" / `--quit-after`): the host goes back
   to its normal layout right away instead of after the grace period.
+- **Any Moonlight client works** (Linux, macOS, Windows, Android, iOS): only the host needs this repo.
+  Tested on macOS with an old Intel Mac: macOS 12 needs Moonlight 6.1.0 (6.2 requires macOS 13), and
+  Intel GPUs before Skylake only decode H.264 in hardware (`--video-codec H.264`). The `client/` tools
+  are for Linux clients.
 - On a Linux client that also reaches the host through a VPN, start Moonlight with
   [`client/moonlight-lan`](client/moonlight-lan) (see [network](docs/network.md)).
 - **Client with several screens** (GNOME client): Moonlight keeps one resolution for every stream
