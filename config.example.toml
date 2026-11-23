@@ -36,6 +36,9 @@ manage_sunshine_apps = true
 # Turn GNOME's mouse acceleration off during a stream: the client already accelerates the pointer,
 # accelerating it twice makes it faster than on the client. Restored after the stream.
 flat_mouse_during_stream = true
+# Primary monitor in extend mode: "virtual" (the client's screen gets the top bar and new windows)
+# or "physical" (the host's monitor stays primary, the client is a plain secondary screen).
+extend_primary = "virtual"
 
 # Root helper called through sudo.
 helper = "/usr/local/sbin/gnome-virtual-display-drm"

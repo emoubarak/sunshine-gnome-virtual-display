@@ -59,6 +59,7 @@ by $GVD_CONFIG. Every key is optional except `connector`:
   sunshine_apps   Sunshine's apps file (~/.config/sunshine/apps.json)
   manage_sunshine_apps  keep our entries in that file current (true)
   flat_mouse_during_stream  flat mouse acceleration while streaming (true)
+  extend_primary  primary monitor in extend mode: "virtual" or "physical" ("virtual")
   helper          root helper, run as `sudo -n HELPER on|off CONNECTOR`
                   (/usr/local/sbin/gnome-virtual-display-drm)
 
@@ -173,6 +174,10 @@ CONFIG_KEYS = {
     # Keep our entries in apps.json current (sync_apps); install.sh --no-sunshine-config: false.
     "manage_sunshine_apps": (True, bool),
     "flat_mouse_during_stream": (True, bool),
+    # Primary monitor in `extend` mode: "virtual" (the client's screen gets the
+    # top bar and new windows) or "physical" (the host's own monitor stays
+    # primary, the client is a plain secondary screen).
+    "extend_primary": ("virtual", str),
     "helper": ("/usr/local/sbin/gnome-virtual-display-drm", str),
     # Before each stream, give the virtual monitor the resolution and refresh
     # rate the client asked for (SUNSHINE_CLIENT_WIDTH/HEIGHT/FPS): a new EDID
@@ -295,7 +300,7 @@ def _validated(settings):
 def _apply(values, edid):
     global CONNECTOR, VIRTUAL_PRODUCT, VIRTUAL_NATIVE, FALLBACK_SCALE, REMOTE_REFRESH
     global GRACE, SUNSHINE_UNIT, SUNSHINE_LOG, SUNSHINE_APPS, FLAT_MOUSE, HELPER, MATCH_CLIENT
-    global EDID_PATH, MANAGE_APPS
+    global EDID_PATH, MANAGE_APPS, EXTEND_PRIMARY
     global KERNEL_CONNECTOR
     KERNEL_CONNECTOR = values["connector"] or None
     CONNECTOR = mutter_name(KERNEL_CONNECTOR)
@@ -312,6 +317,9 @@ def _apply(values, edid):
     MANAGE_APPS = values["manage_sunshine_apps"]
     FLAT_MOUSE = values["flat_mouse_during_stream"]
     HELPER = os.path.expanduser(values["helper"])
+    EXTEND_PRIMARY = values["extend_primary"]
+    if EXTEND_PRIMARY not in ("virtual", "physical"):
+        raise ConfigError(f"extend_primary must be \"virtual\" or \"physical\", not {EXTEND_PRIMARY!r}")
 
 
 def configure(**settings):
@@ -1166,6 +1174,8 @@ def build_layout(monitors, logical, extras=(), force_scale=None):
             y = int(stored.get("y", y))
             scale = float(stored.get("scale", scale))
             transform = int(stored.get("transform", transform))
+            if EXTEND_PRIMARY == "physical" and "primary" in stored:
+                primary = bool(stored["primary"])
         entry = [x, y, scale, transform, primary, tuple(conns)]
         real.append(entry)
         real_rects.append(rect_of((x, y, scale, transform, primary, tuple(conns)),
@@ -1211,6 +1221,10 @@ def build_layout(monitors, logical, extras=(), force_scale=None):
     v_primary = bool(vgroup[4]) if vgroup else False
     real_primary = any(g[4] for g in real)
     wanted_primary = v_primary and not real_primary
+    if EXTEND_PRIMARY == "physical":
+        live_real_primary = any(bool(g[4]) for g in logical if g is not vgroup
+                                and real_specs(g[5], by_conn))
+        wanted_primary = (not v_primary) and live_real_primary
 
     if (own_group and vrect and not extras and force_scale is None and not stale
             and wanted_primary and abs(float(vgroup[2]) - vscale) < 1e-6):
@@ -1232,6 +1246,13 @@ def build_layout(monitors, logical, extras=(), force_scale=None):
     if not real:
         return [(nx, ny, vscale, vtransform, True, [(CONNECTOR, vmode, {})])]
 
+    if EXTEND_PRIMARY == "physical":
+        if sum(bool(g[4]) for g in real) != 1:  # exactly one primary
+            for i, g in enumerate(real):
+                g[4] = i == 0
+        layout = [tuple(g) for g in real]
+        layout.append((nx, ny, vscale, vtransform, False, [(CONNECTOR, vmode, {})]))
+        return layout
     for g in real:
         g[4] = False
     layout = [tuple(g) for g in real]
@@ -2273,10 +2294,14 @@ def settled(mode, monitors, logical):
         return "the virtual monitor is not on"
     else:
         vg = virtual_group(logical)
-        if vg and not bool(vg[4]):
-            return "the virtual monitor is not primary"
-        if any(bool(g[4]) for g, _c in real_groups(logical, monitors)):
-            return "a physical monitor is still primary"
+        if EXTEND_PRIMARY == "physical":
+            if vg and bool(vg[4]):
+                return "the virtual monitor is primary"
+        else:
+            if vg and not bool(vg[4]):
+                return "the virtual monitor is not primary"
+            if any(bool(g[4]) for g, _c in real_groups(logical, monitors)):
+                return "a physical monitor is still primary"
     return None
 
 

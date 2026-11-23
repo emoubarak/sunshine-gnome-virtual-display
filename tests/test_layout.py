@@ -314,6 +314,28 @@ layout = gvd.build_layout(MONITORS, [G_DP3, G_VIRT])
 check("extend: virtual made primary", layout[1][4], True)
 check("extend: DP-3 made secondary", layout[0][4], False)
 
+# extend_primary = "physical": the host's monitor stays primary
+gvd.EXTEND_PRIMARY = "physical"
+check("extend physical: nothing to fix if DP-3 is primary",
+      gvd.build_layout(MONITORS, [(0, 0, 1.25, 1, True, [DP3[0]]),
+                                  (864, 168, 1.3333333730697632, 0, False,
+                                   [(("DP-2", "2400x1600@120.000", {}))])]), None)
+layout = gvd.build_layout(MONITORS, [G_DP3_SEC, G_VIRT_PRIM])
+check("extend physical: virtual made secondary", layout[1][4], False)
+check("extend physical: one primary, a physical one", [g[4] for g in layout[:-1]].count(True), 1)
+layout = gvd.build_layout(MONITORS, [G_DP3])
+check("extend physical from base: DP-2 placed, not primary", (len(layout), layout[1][4]), (2, False))
+_active = gvd.active
+gvd.active = lambda: True
+check("extend physical: settled refuses a primary virtual monitor",
+      gvd.settled("extend", MONITORS, [G_DP3_SEC, G_VIRT_PRIM]) is not None, True)
+check("extend physical: settled accepts DP-3 primary",
+      gvd.settled("extend", MONITORS, [(0, 0, 1.25, 1, True, [DP3[0]]),
+                                       (864, 168, 1.3333333730697632, 0, False,
+                                        [(("DP-2", "2400x1600@120.000", {}))])]), None)
+gvd.active = _active
+gvd.EXTEND_PRIMARY = "virtual"
+
 # virtual monitor off (base): turned back on at the right, centred, primary
 layout = gvd.build_layout(MONITORS, [G_DP3])
 check("extend from base: 2 groups", len(layout), 2)

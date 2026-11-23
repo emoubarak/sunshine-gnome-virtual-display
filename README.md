@@ -107,6 +107,8 @@ ports that only exist when a dock or a USB-C device is attached. Use the kernel'
 - **Same pointer speed as the client** (Linux client, Flatpak):
   `flatpak override --user --env=SDL_MOUSE_RELATIVE_SYSTEM_SCALE=1 com.moonlight_stream.Moonlight`.
   The host turns its own mouse acceleration off during the stream (`flat_mouse_during_stream`).
+- **Client used as a plain second screen**: set `extend_primary = "physical"` in the config, the host's own
+  monitor then keeps the top bar and new windows during Extend.
 - **Quit the app when leaving** ("Quit app on host PC after ending stream" / `--quit-after`): the host goes back
   to its normal layout right away instead of after the grace period.
 - On a Linux client that also reaches the host through a VPN, start Moonlight with
