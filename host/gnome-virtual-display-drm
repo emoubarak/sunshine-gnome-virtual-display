@@ -23,6 +23,12 @@ Files (root-owned, written by install.sh):
                                         (needed when two GPUs have a connector with
                                         the same name)
 
+Secure Boot (kernel lockdown) forbids writing to debugfs. The helper then uses only what lockdown
+allows: the EDID goes to /usr/lib/firmware/edid/gnome-virtual-display.bin and the drm.edid_firmware
+module parameter (other entries kept), the connector is forced through its sysfs status file, and
+a synthetic "change" uevent tells the compositor (the udev rule 61-gnome-virtual-display.rules turns
+its SYNTH_ARG_HOTPLUG=1 into the HOTPLUG=1 Mutter waits for).
+
 Card numbers change with enumeration order (an external GPU can turn card0 into
 card1), so the card is found through its connector and driver, never by index.
 """
@@ -42,6 +48,18 @@ CONNECTOR_RE = re.compile(r"^(DP|HDMI-A|DVI-D|DVI-I)-[1-9][0-9]?$")
 DRIVER_RE = re.compile(r"^[a-z0-9_]{1,32}$")
 MODE_RE = re.compile(r"^([1-9][0-9]{2,3})x([1-9][0-9]{2,3})@([1-9][0-9]{1,2})$")
 GENERATOR = pathlib.Path("/usr/local/lib/gnome-virtual-display/make_edid.py")
+LOCKDOWN = pathlib.Path("/sys/kernel/security/lockdown")
+EDID_PARAM = pathlib.Path("/sys/module/drm/parameters/edid_firmware")
+FIRMWARE_NAME = "edid/gnome-virtual-display.bin"
+FIRMWARE_FILE = pathlib.Path("/usr/lib/firmware") / FIRMWARE_NAME
+UEVENT = b"change 00000000-0000-0000-0000-000000000000 HOTPLUG=1\n"
+
+
+def locked_down():
+    try:
+        return re.search(r"\[(integrity|confidentiality)\]", LOCKDOWN.read_text()) is not None
+    except OSError:
+        return False
 
 
 def die(msg, code=1):
@@ -86,6 +104,64 @@ def connector_dir(conn):
         names = ", ".join(f"{d.parent.name} ({drv})" for d, drv in found)
         die(f"connector {conn} exists on several cards: {names}; set 'driver = ...' in {DRM_CONF}")
     return found[0][0]
+
+
+def sysfs_connector(conn):
+    """sysfs directory of the connector, found by name and driver (no debugfs)."""
+    driver = wanted_driver()
+    found = []
+    for d in sorted(CARDS.glob(f"card[0-9]*-{conn}")):
+        try:
+            card_driver = (CARDS / d.name.split("-", 1)[0] / "device" / "driver").resolve().name
+        except OSError:
+            continue
+        if not driver or card_driver == driver:
+            found.append((d, card_driver))
+    if not found:
+        die(f"connector {conn} not found" + (f" on a {driver} card" if driver else ""))
+    if len(found) > 1:
+        die(f"connector {conn} exists on several cards; set 'driver = ...' in {DRM_CONF}")
+    return found[0]
+
+
+def edid_param(conn, value):
+    """Set (value) or remove (None) this connector's entry in drm.edid_firmware, keep the others."""
+    try:
+        current = EDID_PARAM.read_text().strip()
+    except OSError as e:
+        die(f"{EDID_PARAM}: {e}")
+    entries = [e for e in current.split(",") if e and not e.startswith(f"{conn}:")]
+    if ":" not in current and current:  # one firmware for every connector: not ours to drop
+        entries = [current]
+    if value:
+        entries.append(f"{conn}:{value}")
+    write(EDID_PARAM.parent, EDID_PARAM.name, ",".join(entries).encode() + b"\n")
+
+
+def sysfs_on(conn, edid):
+    sysfs, _ = sysfs_connector(conn)
+    FIRMWARE_FILE.parent.mkdir(parents=True, exist_ok=True)
+    tmp = FIRMWARE_FILE.with_suffix(".tmp")
+    tmp.write_bytes(edid)
+    os.chmod(tmp, 0o644)
+    os.replace(tmp, FIRMWARE_FILE)
+    edid_param(conn, FIRMWARE_NAME)
+    # A forced probe reads the firmware EDID; "detect" first so the force value changes and the
+    # probe (and amdgpu's emulated sink update) happens on every call, new mode included.
+    write(sysfs, "status", b"detect\n")
+    write(sysfs, "status", b"on\n")
+    write(sysfs.parent / sysfs.name.split("-", 1)[0], "uevent", UEVENT)
+
+
+def sysfs_off(conn):
+    sysfs, driver = sysfs_connector(conn)
+    edid_param(conn, None)
+    write(sysfs, "status", b"off\n")
+    write(sysfs.parent / sysfs.name.split("-", 1)[0], "uevent", UEVENT)
+    # amdgpu keeps the emulated sink until a real hotplug: "detect" would report the connector
+    # connected again, so it stays forced off there. Elsewhere the real cable state comes back.
+    if driver != "amdgpu":
+        write(sysfs, "status", b"detect\n")
 
 
 def status_dir(d, conn):
@@ -136,7 +212,8 @@ def main():
     action, conn = sys.argv[1], sys.argv[2]
     if not CONNECTOR_RE.match(conn):
         die(f"connector name not allowed: {conn}", 2)
-    d = connector_dir(conn)
+    sysfs_mode = locked_down()
+    d = None if sysfs_mode else connector_dir(conn)
 
     if action == "on":
         if len(sys.argv) == 4:
@@ -147,6 +224,10 @@ def main():
             die(f"{EDID_FILE}: {e}")
         if len(edid) not in (128, 256) or edid[:8] != bytes.fromhex("00ffffffffffff00"):
             die(f"{EDID_FILE} is not a valid EDID (size or header)")
+        if sysfs_mode:
+            sysfs_on(conn, edid)
+            print(f"{conn}: EDID set as firmware ({len(edid)} bytes), connector forced on (lockdown)")
+            return 0
         write(d, "edid_override", edid)
         write(d, "force", b"on\n")
         write(d, "trigger_hotplug", b"1\n")
@@ -159,6 +240,10 @@ def main():
         print(f"{conn}: EDID injected ({len(edid)} bytes), connector forced on")
         return 0
 
+    if sysfs_mode:
+        sysfs_off(conn)
+        print(f"{conn}: EDID removed, connector forced off (lockdown)")
+        return 0
     write(d, "force", b"off\n")
     write(d, "edid_override", b"reset")  # exactly 5 bytes, anything longer is parsed as an EDID
     write(status_dir(d, conn), "status", b"detect\n")  # clears a force set through sysfs

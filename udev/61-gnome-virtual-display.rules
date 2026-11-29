@@ -1,0 +1,4 @@
+# gnome-virtual-display (Secure Boot / kernel lockdown mode): the root helper announces the virtual
+# display with a synthetic uevent, whose arguments the kernel prefixes with SYNTH_ARG_. Mutter only
+# reprobes the outputs on HOTPLUG=1, so pass it on.
+ACTION=="change", SUBSYSTEM=="drm", ENV{SYNTH_ARG_HOTPLUG}=="1", ENV{HOTPLUG}="1"

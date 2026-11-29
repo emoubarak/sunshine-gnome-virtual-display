@@ -45,16 +45,18 @@ monitor to its own panel) gets its new resolution, on the layout kept for the re
 ## Requirements
 
 - GNOME on Wayland (tested with GNOME 50).
-- **Secure Boot off**, or more precisely the kernel not in lockdown mode: lockdown forbids writing
-  to debugfs, and the installer stops with a message when it is on.
+- **Secure Boot on or off.** Off, the EDID is injected through debugfs. On (kernel lockdown), debugfs
+  is closed and the tool goes through the `drm.edid_firmware` parameter, sysfs and a udev rule
+  instead; the chosen port then stays forced off between streams on amdgpu, so a monitor plugged into
+  it is ignored until a reboot (see [how it works](docs/how-it-works.md#with-secure-boot-kernel-lockdown)).
 - An **AMD or Intel GPU** with one free DisplayPort or HDMI output (nothing plugged in it; on Intel,
   an HDMI one). The EDID
-  is injected through the kernel's debugfs, which the NVIDIA proprietary driver does not offer. A
+  is injected through the kernel's DRM layer, which the NVIDIA proprietary driver bypasses. A
   machine with an NVIDIA card next to an AMD or Intel one works: the virtual monitor goes on the
   AMD/Intel side.
 - [Sunshine](https://github.com/LizardByte/Sunshine) installed as a user service, with KMS capture
   allowed (`cap_sys_admin`, done by the Sunshine packages).
-- Python 3.11+ with PyGObject, `sudo`, debugfs mounted at `/sys/kernel/debug` (default on Fedora,
+- Python 3.11+ with PyGObject, `sudo`, debugfs mounted at `/sys/kernel/debug` when Secure Boot is off (default on Fedora,
   Ubuntu, Arch).
 - For the optional shaping: `tc` with the `sch_cake` and `ifb` modules (stock kernels have them).
 - Optional: `eu-stack` (elfutils), used to recognise an Xwayland freeze (see

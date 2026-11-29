@@ -22,6 +22,25 @@ only accepts a connector name from a fixed pattern and only reads the EDID from
 The card is found through its connector and kernel driver, never by index: card numbers change when
 a second GPU is plugged.
 
+### With Secure Boot (kernel lockdown)
+
+Lockdown forbids writing to debugfs. The helper sees it in `/sys/kernel/security/lockdown` and uses
+only interfaces lockdown leaves open:
+
+```
+/usr/lib/firmware/edid/gnome-virtual-display.bin   the EDID, loaded as firmware
+/sys/module/drm/parameters/edid_firmware           <connector>:edid/gnome-virtual-display.bin
+/sys/class/drm/card<N>-<connector>/status          detect then on (a forced probe reads the EDID)
+/sys/class/drm/card<N>/uevent                      synthetic change event, HOTPLUG=1
+```
+
+The sysfs status file probes but sends no hotplug event, so Mutter would never notice. A synthetic
+uevent does reach it, but the kernel renames its arguments `SYNTH_ARG_*`: the udev rule
+`61-gnome-virtual-display.rules` copies `SYNTH_ARG_HOTPLUG=1` to the `HOTPLUG=1` Mutter waits for.
+Other entries of `edid_firmware` are kept. When the stream ends the connector is forced off: on amdgpu
+it would otherwise stay "connected" with the emulated sink until a real hotplug. A monitor plugged
+into that port is then ignored until the next boot, so pick a port you do not use (`--connector`).
+
 The EDID comes from [`host/make-edid`](../host/make-edid): CVT reduced-blanking timings, the family
 real laptop panels use, with a 60 Hz rate added next to the preferred one by stretching the vertical
 blank at the same pixel clock. Some display engines (AMD DCN 3.x) only accept such a mode when it is

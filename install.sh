@@ -88,7 +88,8 @@ if [ $UNINSTALL = 1 ]; then
   sudo "$SBIN/stream-qos" off 2>/dev/null || true
   sudo systemctl disable gnome-virtual-display-unplug.service 2>/dev/null || true
   sudo rm -f /etc/systemd/system/gnome-virtual-display-unplug.service "$SUDOERS" \
-    "$SBIN/gnome-virtual-display-drm" "$SBIN/stream-qos" "$ETC/drm.conf" "$ETC/stream-qos.conf" "$LIB/make_edid.py"
+    "$SBIN/gnome-virtual-display-drm" "$SBIN/stream-qos" "$ETC/drm.conf" \
+    /etc/udev/rules.d/61-gnome-virtual-display.rules /usr/lib/firmware/edid/gnome-virtual-display.bin "$ETC/stream-qos.conf" "$LIB/make_edid.py"
   sudo rmdir "$LIB" 2>/dev/null || true
   sudo systemctl daemon-reload
   if [ -f "$HOME/.config/sunshine/apps.json" ]; then
@@ -170,8 +171,10 @@ case "$DRIVER" in nvidia*) die "the NVIDIA proprietary driver has no EDID overri
 [[ "$RATE" =~ ^[0-9]{1,5}[kmg]?bit$ ]] || die "invalid --rate: $RATE (example: 40mbit)"
 python3 -c 'import gi, tomllib; gi.require_version("Gio", "2.0")' 2>/dev/null \
   || die "needs python3 >= 3.11 with PyGObject (Fedora: python3-gobject, Debian/Ubuntu: python3-gi)"
+LOCKDOWN=0
 if grep -qE '\[(integrity|confidentiality)\]' /sys/kernel/security/lockdown 2>/dev/null; then
-  die "the kernel is in lockdown mode (usually Secure Boot): it forbids the debugfs EDID override this tool needs. Disable Secure Boot, or use a dummy HDMI/DP plug instead"
+  LOCKDOWN=1
+  say "Kernel lockdown (Secure Boot): the EDID goes through drm.edid_firmware and sysfs instead of debugfs"
 fi
 [ "${XDG_SESSION_TYPE:-}" = wayland ] || say "warning: not in a Wayland session right now (XDG_SESSION_TYPE=${XDG_SESSION_TYPE:-unset})"
 SUNSHINE_UNIT=${SUNSHINE_UNIT:-$(detect_sunshine_unit)}
@@ -196,9 +199,14 @@ fi
 
 say "Asking for sudo once"
 sudo -v
-sudo test -d /sys/kernel/debug/dri || die "debugfs is not mounted at /sys/kernel/debug"
-sudo sh -c "ls -d /sys/kernel/debug/dri/*/$CONNECTOR" >/dev/null 2>&1 \
-  || die "connector $CONNECTOR not found under /sys/kernel/debug/dri (see README: Choosing a connector)"
+if [ $LOCKDOWN = 1 ]; then
+  [ -w /sys/module/drm/parameters/edid_firmware ] || sudo test -w /sys/module/drm/parameters/edid_firmware \
+    || die "lockdown mode needs the drm.edid_firmware module parameter (kernel built with CONFIG_DRM_LOAD_EDID_FIRMWARE)"
+else
+  sudo test -d /sys/kernel/debug/dri || die "debugfs is not mounted at /sys/kernel/debug"
+  sudo sh -c "ls -d /sys/kernel/debug/dri/*/$CONNECTOR" >/dev/null 2>&1 \
+    || die "connector $CONNECTOR not found under /sys/kernel/debug/dri (see README: Choosing a connector)"
+fi
 if [ -n "$OLD_CONNECTOR" ] && [ "$OLD_CONNECTOR" != "$CONNECTOR" ] && [ -x "$SBIN/gnome-virtual-display-drm" ]; then
   say "Releasing the previous connector $OLD_CONNECTOR"
   sudo "$SBIN/gnome-virtual-display-drm" off "$OLD_CONNECTOR" || true
@@ -245,6 +253,8 @@ sudo visudo -cqf "$tmp/sudoers" || die "generated sudo rule does not parse"
 sudo install -o root -g root -m 440 "$tmp/sudoers" "$SUDOERS"
 sed "s/@CONNECTOR@/$CONNECTOR/g" "$REPO/systemd/system/gnome-virtual-display-unplug.service" > "$tmp/unplug.service"
 sudo install -o root -g root -m 644 "$tmp/unplug.service" /etc/systemd/system/gnome-virtual-display-unplug.service
+sudo install -o root -g root -m 644 "$REPO/udev/61-gnome-virtual-display.rules" /etc/udev/rules.d/61-gnome-virtual-display.rules
+sudo udevadm control --reload 2>/dev/null || true
 sudo systemctl daemon-reload
 sudo systemctl enable gnome-virtual-display-unplug.service >/dev/null
 if [ $QOS = 1 ]; then
