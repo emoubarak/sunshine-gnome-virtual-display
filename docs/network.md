@@ -90,6 +90,25 @@ downloads. Per-connection fairness is what keeps the rest of the machine usable.
 
 Check during a stream: `/usr/local/sbin/stream-qos status` (no root needed), `journalctl -t stream-qos`.
 
+## 3. One set of Moonlight entries, at home and away
+
+Moonlight has a single set of settings (resolution, frame rate, bitrate) for every host and app,
+and Sunshine has no per-app quality setting: an entry such as "Remote" still streams at whatever
+the client asks for. Two settings make the plain Moonlight list right everywhere, without desktop
+shortcuts that pass `--bitrate` and `--fps`:
+
+- **On the client, away from home.** In `moonlight-lan.conf`, `AWAY_BITRATE=20000` (and
+  `AWAY_FPS=60`, the default): when none of the hosts with a `LAN_ADDRESS` answers on the LAN,
+  `moonlight-lan` starts Moonlight with that bitrate and at most that frame rate. The settings
+  chosen in Moonlight are saved and put back at the next start at home. Moonlight reads its
+  settings at startup: after moving, quit it and open it again. A `stream` command gets them as
+  `--bitrate` and `--fps`, unless given.
+- **On a host only reached over a slow link** (a laptop on a 2.4 GHz Wi-Fi, a host at another
+  place): `max_bitrate = 25000` (kbit/s) in its `sunshine.conf` caps what any client asks for
+  (`src/video.cpp`, `std::min(config.bitrate, max_bitrate)`), and `max_refresh = 60` in this
+  tool's `config.toml` keeps its virtual display at 60 Hz. Restart Sunshine after changing
+  `sunshine.conf`.
+
 ## Still the best fix
 
 An Ethernet cable from the host to the router: one Wi-Fi hop instead of two, and no airtime shared

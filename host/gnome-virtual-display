@@ -162,6 +162,10 @@ CONFIG_KEYS = {
     # refresh rate. The stream's bitrate and frame rate come from the client:
     # Sunshine has no per-app setting.
     "remote_refresh": (60.0, float),
+    # Highest refresh rate given to the virtual monitor, whatever the client
+    # asks for (0: no limit). For a host only reached over a slow link: with
+    # Sunshine's max_bitrate it caps every stream, whatever the client sends.
+    "max_refresh": (0.0, float),
     # After an abrupt end (network lost, Moonlight crashed), the client can
     # resume the stream: Sunshine resumes the app without running `prep` again.
     # The stream layout is kept that long; past this delay, back to base and
@@ -190,7 +194,7 @@ CONNECTOR = KERNEL_CONNECTOR = VIRTUAL_PRODUCT = VIRTUAL_NATIVE = None
 # remembered layout of the physical monitors back. The watcher, outside
 # streams, never does: there the live layout (GNOME Settings) is the truth.
 RESTORE = False
-FALLBACK_SCALE = REMOTE_REFRESH = GRACE = None
+FALLBACK_SCALE = REMOTE_REFRESH = MAX_REFRESH = GRACE = None
 SUNSHINE_UNIT = SUNSHINE_LOG = SUNSHINE_APPS = FLAT_MOUSE = HELPER = None
 MANAGE_APPS = True
 MATCH_CLIENT = EDID_PATH = None
@@ -298,7 +302,7 @@ def _validated(settings):
 
 
 def _apply(values, edid):
-    global CONNECTOR, VIRTUAL_PRODUCT, VIRTUAL_NATIVE, FALLBACK_SCALE, REMOTE_REFRESH
+    global CONNECTOR, VIRTUAL_PRODUCT, VIRTUAL_NATIVE, FALLBACK_SCALE, REMOTE_REFRESH, MAX_REFRESH
     global GRACE, SUNSHINE_UNIT, SUNSHINE_LOG, SUNSHINE_APPS, FLAT_MOUSE, HELPER, MATCH_CLIENT
     global EDID_PATH, MANAGE_APPS, EXTEND_PRIMARY
     global KERNEL_CONNECTOR
@@ -310,6 +314,7 @@ def _apply(values, edid):
     VIRTUAL_NATIVE = (edid.width, edid.height) if edid and edid.width and edid.height else None
     FALLBACK_SCALE = values["fallback_scale"]
     REMOTE_REFRESH = values["remote_refresh"]
+    MAX_REFRESH = values["max_refresh"]
     GRACE = values["grace"]
     SUNSHINE_UNIT = values["sunshine_unit"]
     SUNSHINE_LOG = os.path.expanduser(values["sunshine_log"])
@@ -1628,7 +1633,7 @@ def client_request(mode):
     """(width, height, refresh) the Moonlight client asked for, or None.
 
     Sunshine passes them to the app commands. `remote` keeps remote_refresh:
-    a 30 fps client is fine with a 60 Hz monitor."""
+    a 30 fps client is fine with a 60 Hz monitor. `max_refresh` caps it."""
     try:
         width = int(os.environ["SUNSHINE_CLIENT_WIDTH"])
         height = int(os.environ["SUNSHINE_CLIENT_HEIGHT"])
@@ -1638,6 +1643,8 @@ def client_request(mode):
     if width <= 0 or height <= 0:
         return None
     refresh = REMOTE_REFRESH if mode == "remote" else float(fps if fps > 0 else 60)
+    if MAX_REFRESH and MAX_REFRESH > 0:
+        refresh = min(refresh, MAX_REFRESH)
     return width, height, refresh
 
 

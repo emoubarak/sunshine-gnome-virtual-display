@@ -27,14 +27,24 @@
 # for a plain start, added as --resolution and --fps to "stream" (unless given). When the Moonlight
 # window is moved to another screen before a stream, the extension reopens Moonlight there.
 #   MATCH_SCREEN=0       # in the config file: keep Moonlight's own resolution and refresh rate
+#
+# Away from home: when none of the hosts with a LAN_ADDRESS answers on the LAN, the stream gets a
+# lighter bitrate and frame rate, so the same Moonlight entries work at home and away (Moonlight
+# has one set of settings for every host and app). The settings chosen in Moonlight are kept and
+# put back at the next start at home. Moonlight reads its settings at startup: after moving, quit
+# it and open it again.
+#   AWAY_BITRATE=20000   # kbit/s away from home (unset: no away profile)
+#   AWAY_FPS=60          # highest frame rate away from home (default 60)
 # Use it as the Exec= of the Moonlight desktop entry (see docs/network.md).
 set -u
 CONF=${MOONLIGHT_LAN_CONF:-$HOME/.config/gnome-virtual-display/moonlight-lan.conf}
 ML_CONF="$HOME/.var/app/com.moonlight_stream.Moonlight/config/Moonlight Game Streaming Project/Moonlight.conf"
 SELF=$(readlink -f "$0")
 STATE="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/moonlight-lan.screen"
-HOST="" LAN_ADDRESS="" MATCH_SCREEN=1
+HOST="" LAN_ADDRESS="" MATCH_SCREEN=1 AWAY_BITRATE="" AWAY_FPS=60 AT_HOME=0
+HOME_SAVED="${XDG_STATE_HOME:-$HOME/.local/state}/gnome-virtual-display/moonlight-home.conf"
 ARGS=("$@")
+GIVEN=" $* "
 # "HOST<TAB>addresses" per host, in the order of the file
 PAIRS=""
 if [ -r "$CONF" ]; then
@@ -42,12 +52,15 @@ if [ -r "$CONF" ]; then
                  -e 's/^[[:space:]]*LAN_ADDRESS[[:space:]]*=[[:space:]]*"\{0,1\}\([0-9. ]*\)"\{0,1\}[[:space:]]*$/A \1/p' "$CONF" |
     awk '$1 == "H" { h = $2; next } $1 == "A" && h != "" { sub(/^A /, ""); print h "\t" $0; h = "" }')
   grep -qE '^[[:space:]]*MATCH_SCREEN[[:space:]]*=[[:space:]]*"?0"?[[:space:]]*$' "$CONF" && MATCH_SCREEN=0
+  AWAY_BITRATE=$(sed -n 's/^[[:space:]]*AWAY_BITRATE[[:space:]]*=[[:space:]]*"\{0,1\}\([0-9]*\)"\{0,1\}[[:space:]]*$/\1/p' "$CONF" | tail -1)
+  a=$(sed -n 's/^[[:space:]]*AWAY_FPS[[:space:]]*=[[:space:]]*"\{0,1\}\([0-9]*\)"\{0,1\}[[:space:]]*$/\1/p' "$CONF" | tail -1)
+  [ -n "$a" ] && AWAY_FPS=$a
 fi
 
 fix_address() {
   [ -n "$HOST" ] && [ -n "$LAN_ADDRESS" ] && [ -f "$ML_CONF" ] || return 0
-  pgrep -x moonlight >/dev/null && return 0  # a running Moonlight would overwrite the file
-  local n uuid a i=0 dir
+  local n uuid a i=0 dir ro=0
+  pgrep -x moonlight >/dev/null && ro=1  # a running Moonlight would overwrite the file
   n=$(grep -m1 -E "^[0-9]+\\\\hostname=$HOST$" "$ML_CONF" | cut -d'\' -f1)
   [ -n "$n" ] || return 0
   uuid=$(grep -m1 -E "^$n\\\\uuid=" "$ML_CONF" | cut -d= -f2)
@@ -63,6 +76,8 @@ fix_address() {
     i=$((i + 1))
     [ -e "$dir/$i" ] || continue
     rm -rf "$dir"
+    AT_HOME=1
+    [ "$ro" = 1 ] && return 0
     grep -qx "$n\\\\localaddress=$a" "$ML_CONF" && return 0
     sed -i "s/^$n\\\\localaddress=.*/$n\\\\localaddress=$a/" "$ML_CONF"
     return 0
@@ -129,8 +144,66 @@ match_screen() {
   fi
 }
 
+# The settings chosen in Moonlight, saved before the away profile replaces them, put back home.
+restore_home() {
+  [ -f "$HOME_SAVED" ] && [ -f "$ML_CONF" ] || return 0
+  local key value
+  for key in bitrate autoadjustbitrate; do
+    value=$(sed -n "s/^$key=//p" "$HOME_SAVED" | head -1)
+    if [ -n "$value" ]; then set_key "$key" "$value"; else sed -i "/^$key=/d" "$ML_CONF"; fi
+  done
+  rm -f "$HOME_SAVED"
+}
+
+away_gui() {
+  [ -f "$ML_CONF" ] || return 0
+  local fps
+  if [ ! -f "$HOME_SAVED" ]; then
+    mkdir -p "$(dirname "$HOME_SAVED")"
+    grep -E '^(bitrate|autoadjustbitrate)=' "$ML_CONF" > "$HOME_SAVED"
+  fi
+  set_key bitrate "$AWAY_BITRATE"
+  set_key autoadjustbitrate false
+  fps=$(sed -n 's/^fps=\([0-9][0-9]*\)$/\1/p' "$ML_CONF" | head -1)
+  if [ -z "$fps" ] || [ "$fps" -gt "$AWAY_FPS" ]; then set_key fps "$AWAY_FPS"; fi
+}
+
+# `stream`: the away bitrate and frame rate, unless given on the command line.
+away_stream() {
+  local out=() i=0 n=${#ARGS[@]} fps_seen=""
+  while [ $i -lt $n ]; do
+    case ${ARGS[$i]} in
+      --bitrate) case $GIVEN in *" --bitrate "*) out+=("${ARGS[$i]}" "${ARGS[$((i + 1))]}") ;; esac
+                 i=$((i + 2)); continue ;;
+      --fps) fps_seen=1
+             case $GIVEN in
+               *" --fps "*) out+=("${ARGS[$i]}" "${ARGS[$((i + 1))]}") ;;
+               *) f=${ARGS[$((i + 1))]}
+                  [ "$f" -gt "$AWAY_FPS" ] 2>/dev/null && f=$AWAY_FPS
+                  out+=(--fps "$f") ;;
+             esac
+             i=$((i + 2)); continue ;;
+    esac
+    out+=("${ARGS[$i]}")
+    i=$((i + 1))
+  done
+  case $GIVEN in *" --bitrate "*) ;; *) out+=(--bitrate "$AWAY_BITRATE") ;; esac
+  [ -n "$fps_seen" ] || out+=(--fps "$AWAY_FPS")
+  ARGS=("${out[@]}")
+}
+
 while IFS=$'\t' read -r HOST LAN_ADDRESS; do
   fix_address
 done <<< "$PAIRS"
+RUNNING=0
+pgrep -x moonlight >/dev/null && RUNNING=1  # it reads its settings once, at startup
+if [ "$AT_HOME" = 1 ] && [ "$RUNNING" = 0 ]; then restore_home; fi
 match_screen
+if [ -n "$AWAY_BITRATE" ] && [ "$AT_HOME" = 0 ]; then
+  if [ "${ARGS[0]:-}" = stream ]; then
+    away_stream
+  elif [ ${#ARGS[@]} -eq 0 ] && [ "$RUNNING" = 0 ]; then
+    away_gui
+  fi
+fi
 exec flatpak run com.moonlight_stream.Moonlight "${ARGS[@]}"

@@ -21,6 +21,10 @@ fallback_scale = 1.25
 # client does not ask for one.
 remote_refresh = 60.0
 
+# Highest refresh rate of the virtual display, whatever the client asks for (0: no limit). For a
+# host only reached over a slow link, with max_bitrate in sunshine.conf (docs/network.md).
+max_refresh = 0
+
 # Seconds a dropped stream keeps the virtual layout, so a quick reconnection lands on the right screen.
 grace = 90
 

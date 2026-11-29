@@ -1233,6 +1233,12 @@ check("no client variables: no request", gvd.client_request("extend"), None)
 os.environ.update(SUNSHINE_CLIENT_WIDTH="1920", SUNSHINE_CLIENT_HEIGHT="1080", SUNSHINE_CLIENT_FPS="120")
 check("client request read", gvd.client_request("extend"), (1920, 1080, 120.0))
 check("remote keeps remote_refresh", gvd.client_request("remote"), (1920, 1080, 60.0))
+_max_saved, gvd.MAX_REFRESH = gvd.MAX_REFRESH, 60.0
+check("max_refresh caps the client's rate", gvd.client_request("extend"), (1920, 1080, 60.0))
+os.environ["SUNSHINE_CLIENT_FPS"] = "30"
+check("max_refresh leaves a lower rate", gvd.client_request("extend"), (1920, 1080, 30.0))
+os.environ["SUNSHINE_CLIENT_FPS"] = "120"
+gvd.MAX_REFRESH = _max_saved
 fixture = gvd.read_edid(EDID_FILE)
 check("EDID offers its own mode", gvd.edid_offers(fixture, 2400, 1600, 120), True)
 check("EDID lacks another mode", gvd.edid_offers(fixture, 1920, 1080, 120), False)
