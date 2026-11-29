@@ -656,6 +656,27 @@ log(f"[2025-01-10 12:00:00.000]: Info: Executing Do Cmd: [{PREP} extend]",
     "[2025-01-10 12:00:01.000]: Info: Mapped 'DP-2' to kmsgrab monitor index 0")
 check("healthy session: not stuck", gvd.sunshine_stuck(), False)
 
+# Quit while `hold` exits by itself: the app is stopped twice, the next launch fails
+HOLD_END = [f"[2025-01-10 12:00:00.000]: Info: Executing Do Cmd: [{PREP} extend]",
+            "[2025-01-10 12:00:01.000]: Info: New streaming session started [active sessions: 1]",
+            "[2025-01-10 12:00:01.000]: Info: CLIENT CONNECTED",
+            "[2025-01-10 12:01:00.000]: Info: CLIENT DISCONNECTED",
+            "[2025-01-10 12:01:00.100]: Info: Successfully requested the app to exit.",
+            "[2025-01-10 12:01:00.400]: Info: App exited with code [0]",
+            f"[2025-01-10 12:01:00.400]: Info: Executing Undo Cmd: [{UNDO}]"]
+log(*HOLD_END)
+check("one Undo after a Quit: healthy", gvd.sunshine_broken(), False)
+log(*HOLD_END, "[2025-01-10 12:01:01.000]: Info: All app processes have successfully exited.",
+    f"[2025-01-10 12:01:01.000]: Info: Executing Undo Cmd: [{UNDO}]")
+check("app stopped twice: broken", gvd.sunshine_broken(), True)
+log(*HOLD_END, f"[2025-01-10 12:05:00.000]: Info: Executing Do Cmd: [{PREP} extend]",
+    "[2025-01-10 12:05:01.000]: Info: New streaming session started [active sessions: 1]",
+    f"[2025-01-10 12:06:00.000]: Info: Executing Undo Cmd: [{UNDO}]")
+check("one Undo per stream: healthy", gvd.sunshine_broken(), False)
+log("[2025-01-10 12:10:00.000]: Error: Property tree is empty. Probably, control flow got "
+    "interrupted by an unexpected C++ exception.")
+check("failed launch: broken", gvd.sunshine_broken(), True)
+
 # desktop stream alone: no Do Cmd, nothing to restart
 log("[2025-01-10 12:00:00.000]: Info: New streaming session started [active sessions: 1]",
     "[2025-01-10 12:00:00.000]: Info: CLIENT CONNECTED",

@@ -2033,6 +2033,26 @@ def sunshine_stuck():
     return tail.rfind("Executing Do Cmd", prev_end, start) < prev_end
 
 
+def sunshine_broken():
+    """Is Sunshine left in a state where its next `/launch` fails?
+
+    When `hold` exits on its own while Sunshine stops the app after a Quit,
+    `proc_t::terminate()` runs twice: the log shows "Executing Undo Cmd" twice
+    after a single "Executing Do Cmd" (once after "App exited", once after
+    "All app processes have successfully exited"). Sunshine does not crash, but
+    every later launch throws: "Property tree is empty", and Moonlight reports
+    "Malformed XML (missing root element)". Only a restart clears it. The log
+    is emptied at each Sunshine start, so either sign means "since this start".
+    """
+    tail = log_tail()
+    if tail is None:
+        return False
+    if "Property tree is empty" in tail:
+        return True
+    last_do = tail.rfind("Executing Do Cmd")
+    return last_do >= 0 and tail.count("Executing Undo Cmd", last_do) >= 2
+
+
 def stuck_own_app():
     """Is the app left open ours (`gnome-virtual-display prep`)?
 
@@ -2982,8 +3002,9 @@ def cmd_watch():
             # the `prep-cmd` on the next stream: restart it once. Without
             # waiting for that failed stream when `wait` is no longer there to
             # do it (killed) and no resume happened within GRACE seconds.
+            # Same once a Quit stopped the app twice: every launch would fail.
             if not idle["cleaned"] and can_restart() and (
-                    captured_wrong_screen() or sunshine_stuck()
+                    captured_wrong_screen() or sunshine_stuck() or sunshine_broken()
                     or (age > GRACE and app_engaged())):
                 idle["cleaned"] = True
                 print("Sunshine stuck on an app: restarting", flush=True)
