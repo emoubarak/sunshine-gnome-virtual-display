@@ -1,13 +1,15 @@
 # sunshine-gnome-virtual-display
 
-Stream a GNOME Wayland desktop to Moonlight on a **virtual monitor** that matches your client, with
-no dummy plug. Use the laptop or tablet as an extra screen next to your monitors, or as the only
-screen of the host, then get your desk back exactly as it was when the stream ends.
+For GNOME Wayland users of Sunshine and Moonlight: streams the desktop on a **virtual monitor** that matches the
+client, with no dummy plug. The laptop or tablet becomes an extra screen next to your monitors, or the only screen of
+the host, and the previous layout comes back when the stream ends.
+
+[![tests](https://github.com/emoubarak/sunshine-gnome-virtual-display/actions/workflows/tests.yml/badge.svg)](https://github.com/emoubarak/sunshine-gnome-virtual-display/actions/workflows/tests.yml)
 
 ![Moonlight opens Extend on a laptop: a virtual monitor at the laptop's 2400x1600 @ 120 Hz appears to the right of the host's monitor and takes the top bar, a window is dragged onto it and shows on the laptop, and Quit puts the desk back](docs/images/extend.gif)
 
-- **Plug and play.** `./install.sh` finds a free output on your GPU, writes the sudo rules, the
-  services and the Sunshine settings, and adds three entries to Moonlight. Nothing to edit by hand.
+- **One installer.** `./install.sh` finds a free output on your GPU, writes the sudo rules, the
+  services and the Sunshine settings, and adds three entries to Moonlight.
 - **The client's resolution, every time.** Before each stream the virtual monitor takes the
   resolution and refresh rate the Moonlight client asked for (2400x1600 at 120 Hz on a laptop,
   2532x1170 on a phone, 3840x2160 at 60 Hz on a TV).
@@ -15,14 +17,14 @@ screen of the host, then get your desk back exactly as it was when the stream en
   rightmost monitor, vertically centred, so the pointer crosses on the whole edge. Your monitors
   keep their position, rotation, scale and primary role; every layout is fitted to Mutter's rules
   (no overlap, no gap, origin at 0,0) before it is applied.
-- **Back to normal, always.** When the stream ends (even when the client vanishes), the virtual
+- **Restores the layout.** When the stream ends (even when the client vanishes), the virtual
   monitor is switched off and your monitors get back the layout they had before the stream,
   primary monitor included. Outside streams you change your monitors in GNOME Settings as usual.
-- **Built for GNOME's quirks**: login screen on the right monitor, Mutter's 20 s "keep changes?"
+- **Works around GNOME behaviour**: login screen on the right monitor, Mutter's 20 s "keep changes?"
   revert, Xwayland freezes, Sunshine staying stuck on an app. See [how it works](docs/how-it-works.md).
-- **Smooth on Wi-Fi.** Optional download shaping during streams and a Moonlight launcher that keeps
-  the LAN path instead of a VPN. Measured: 42 ms of network latency down to 6 ms. See
-  [network](docs/network.md).
+- **Wi-Fi hosts.** Optional download shaping during streams and a Moonlight launcher that keeps
+  the LAN path instead of a VPN. Measured with downloads running: 42 ms of network latency through the VPN, 5 to 9 ms
+  with both. See [network](docs/network.md).
 
 ## Moonlight entries
 
@@ -75,7 +77,7 @@ and the current layout. To update: `git pull` (the commands are linked from the 
 Moonlight entries follow by themselves; run `./install.sh` again when the root helper or the units
 changed).
 
-What the installer changes, so nothing surprises you:
+What the installer changes:
 
 - a root helper in `/usr/local/sbin`, its EDID and settings in `/etc/gnome-virtual-display`, and
   sudo rules in `/etc/sudoers.d/gnome-virtual-display` (the helper on that one connector, and
@@ -88,7 +90,7 @@ What the installer changes, so nothing surprises you:
   screen can be streamed after a reboot, and a small service that restarts it when that start has no
   capture (`--no-boot-start` to skip both).
 
-Useful options: `--connector DP-3` to pick the output yourself, `--edid panel.bin` to inject the real
+Useful options: `--connector DP-3` to pick the output yourself, `--edid panel.bin` to inject the
 EDID of your client's panel (the virtual monitor starts with it; other clients still get their own
 resolution unless you set `match_client = false`), `--uninstall`. Full list: `./install.sh --help`.
 
@@ -182,17 +184,36 @@ files are backed up first in `~/.local/state/gnome-virtual-display/backup/`.
 Fedora 44, kernel 7.3, GNOME 50 (Mutter 50), Sunshine 2026.914, AMD Radeon 780M with one physical
 monitor plus the virtual one, Moonlight 6.2 on a Linux laptop: Extend, Virtual only, Remote, and
 client matching from 2400x1600 at 120 Hz to 1920x1080 at 60 Hz and back, a dropped stream then a
-reconnection at another resolution, a clean quit, and the grace period running out. The stream
-lifecycle (sessions, grace, `apps.json`) is covered by `python3 tests/test_session.py`. Layouts with several
-physical monitors, HDMI naming and unplugged monitors are covered by the test suite
-(`python3 tests/test_layout.py`), and the layout fitting is checked against a real Mutter running
-headless with three virtual monitors (`tests/check_with_headless_mutter.py`, command in its header),
-not yet on real multi-monitor hardware. Also run on an Intel HD Graphics 630 laptop (i915, Kaby Lake,
+reconnection at another resolution, a clean quit, and the grace period running out.
+Also run on an Intel HD Graphics 630 laptop (i915, Kaby Lake,
 GTX 1060 next to it): the virtual monitor on a free HDMI port at 2400x1600 and 60 Hz, Extend next to
-the laptop panel. The client side for several screens (`moonlight-lan` and its GNOME Shell
-extension) is checked against a real GNOME Shell 50 running headless with a 2400x1600 and a
-1920x1080 screen (`tests/check_moonlight_screen.sh`). Reports from other GPUs, distributions and
-setups are welcome.
+the laptop panel. Reports from other GPUs, distributions and setups are
+welcome.
+
+## Tests
+
+```bash
+python3 tests/test_layout.py        # layout rules, never a mirror, restore
+python3 tests/test_session.py       # stream lifecycle, apps.json, connector detection
+python3 tests/test_make_edid.py     # EDID generation
+python3 tests/test_moonlight_lan.py # client launcher
+```
+
+These run without a display, GPU or Sunshine, and GitHub Actions runs them on every push. Two more checks need a GNOME
+installation and are run by hand: `tests/check_with_headless_mutter.py` (layout fitting against a headless Mutter with
+three virtual monitors, command in its header) and `tests/check_moonlight_screen.sh` (`moonlight-lan` and its
+extension against a headless GNOME Shell 50 with two screens). Layouts with several physical monitors have not been
+tried on hardware.
+
+## Design choices
+
+- Layout changes go through Mutter's `ApplyMonitorsConfig` with the temporary method: the persistent one opens a
+  confirmation prompt that reverts after 20 s, and nobody is there to answer it during a stream.
+- Passwordless `sudo` covers the EDID helper on one connector, plus restarting GDM (freeze recovery, optional) and
+  `stream-qos` (optional).
+- The virtual monitor is switched off at rest but stays plugged: unplugging and replugging under a running gnome-shell
+  has crashed it.
+- Details in [how it works](docs/how-it-works.md).
 
 ## Limits
 

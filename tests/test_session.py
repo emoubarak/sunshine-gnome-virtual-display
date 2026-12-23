@@ -278,8 +278,8 @@ desktop = {"name": "Desktop", "image-path": "desktop.png"}
 foreign = {"name": "Steam", "cmd": "steam -bigpicture",
            "prep-cmd": [{"do": "gnome-virtual-display prep extend", "undo": "x"}]}
 apps = {"env": {"PATH": "$(PATH):$(HOME)/.local/bin"},
-        "apps": [old_entry("Extend", "extend"), old_entry("Surface seul", "only"), desktop,
-                 old_entry("À distance 60 i/s", "remote"), foreign]}
+        "apps": [old_entry("Extend", "extend"), old_entry("Tablet only", "only"), desktop,
+                 old_entry("Remote 60 fps", "remote"), foreign]}
 with open(gvd.SUNSHINE_APPS, "w") as f:
     json.dump(apps, f)
 
@@ -289,7 +289,7 @@ check("sync_apps: old format migrated", gvd.sync_apps(physical=True), True)
 now = json.load(open(gvd.SUNSHINE_APPS))["apps"]
 only = now[1]
 check("migrated: name and image kept", (only["name"], only["image-path"]),
-      ("Surface seul", "/icons/only.png"))
+      ("Tablet only", "/icons/only.png"))
 check("migrated: hold is the app's command", (only["cmd"], only["auto-detach"]),
       ("gnome-virtual-display hold", False))
 check("migrated: wait detached, undo", (only["detached"], only["prep-cmd"][0]["undo"]),
@@ -300,13 +300,13 @@ check("sync_apps: idempotent", gvd.sync_apps(physical=True), False)
 check("no physical monitor: Extend hidden", gvd.sync_apps(physical=False), True)
 names = [a["name"] for a in json.load(open(gvd.SUNSHINE_APPS))["apps"]]
 check("no physical monitor: the other entries stay", names,
-      ["Surface seul", "Desktop", "À distance 60 i/s", "Steam"])
+      ["Tablet only", "Desktop", "Remote 60 fps", "Steam"])
 check("no physical monitor: idempotent", gvd.sync_apps(physical=False), False)
 check("physical monitor back: Extend restored", gvd.sync_apps(physical=True), True)
 restored = json.load(open(gvd.SUNSHINE_APPS))["apps"]
 check("physical monitor back: same place, current format",
       (restored[0]["name"], restored[0]["cmd"], [a["name"] for a in restored][1]),
-      ("Extend", "gnome-virtual-display hold", "Surface seul"))
+      ("Extend", "gnome-virtual-display hold", "Tablet only"))
 check("physical monitor back: nothing left aside", gvd.load_hidden(), [])
 
 with open(gvd.SUNSHINE_APPS, "w") as f:
@@ -366,17 +366,17 @@ def fake_sysfs(connectors, drivers):
     return root
 
 
-minisforum = {"card0-DP-2": "connected", "card0-DP-3": "disconnected",
+host_outputs = {"card0-DP-2": "connected", "card0-DP-3": "disconnected",
               "card0-Writeback-1": "unknown", "card1-DP-9": "disconnected"}
 drivers = {"card0": "amdgpu", "card1": "nvidia"}
 gvd.DRM_CONF = os.path.join(TMP, "no-drm.conf")
-gvd.DRM_SYSFS = fake_sysfs(minisforum, drivers)
+gvd.DRM_SYSFS = fake_sysfs(host_outputs, drivers)
 check("host: only the virtual connector -> no physical monitor", gvd.physical_connected(), False)
-gvd.DRM_SYSFS = fake_sysfs(dict(minisforum, **{"card0-DP-3": "connected"}), drivers)
+gvd.DRM_SYSFS = fake_sysfs(dict(host_outputs, **{"card0-DP-3": "connected"}), drivers)
 check("host: a monitor on the same GPU", gvd.physical_connected(), True)
-gvd.DRM_SYSFS = fake_sysfs(dict(minisforum, **{"card1-DP-9": "connected"}), drivers)
+gvd.DRM_SYSFS = fake_sysfs(dict(host_outputs, **{"card1-DP-9": "connected"}), drivers)
 check("host: a monitor on the other GPU", gvd.physical_connected(), True)
-same_name = dict(minisforum, **{"card1-DP-2": "connected"})
+same_name = dict(host_outputs, **{"card1-DP-2": "connected"})
 gvd.DRM_SYSFS = fake_sysfs(same_name, drivers)
 with open(os.path.join(TMP, "drm.conf"), "w") as f:
     f.write("driver = amdgpu\n")

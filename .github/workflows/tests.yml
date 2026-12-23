@@ -1,0 +1,19 @@
+name: tests
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  unit:
+    # Logic tests only: no display, GPU, Sunshine or systemd. The two tests/check_* scripts need a headless
+    # Mutter or GNOME Shell session and are run by hand.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y python3-gi
+      - run: /usr/bin/python3 tests/test_layout.py
+      - run: /usr/bin/python3 tests/test_session.py
+      - run: /usr/bin/python3 tests/test_make_edid.py
+      - run: /usr/bin/python3 tests/test_moonlight_lan.py
