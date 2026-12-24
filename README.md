@@ -44,6 +44,18 @@ Each connection takes the resolution and refresh rate of the client that opens i
 after a dropped stream: a client that comes back from another screen (a laptop moved from its
 monitor to its own panel) gets its new resolution, on the layout kept for the reconnection.
 
+## Scope
+
+- Owns: the virtual monitor, its mode and placement during a stream, and restoring your layout afterwards.
+- Does not: stream (Sunshine does), display the stream (Moonlight does), or support NVIDIA outputs.
+- Needs Sunshine on the host.
+- Works with `eu-stack` to identify an Xwayland freeze. Without it, the freeze is only reported as probable.
+- Works with the optional download shaping (`--stream-qos`) and the client GNOME extension. Without them, streaming works as usual.
+
+## Data sources
+
+- No external data: Mutter over D-Bus, the kernel's DRM files, Sunshine's local configuration, and the client launcher's requests to your own host.
+
 ## Requirements
 
 - GNOME on Wayland (tested with GNOME 50).
