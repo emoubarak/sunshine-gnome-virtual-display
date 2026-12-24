@@ -12,7 +12,5 @@ jobs:
         with:
           repository: emoubarak/saddlery
           path: .convention
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.13"
-      - run: python .convention/bin/convention-check .
+      - run: sudo apt-get update && sudo apt-get install -y python3-gi
+      - run: /usr/bin/python3 .convention/bin/convention-check .
