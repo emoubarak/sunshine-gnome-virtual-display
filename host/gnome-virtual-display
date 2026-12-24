@@ -44,6 +44,14 @@ Usage:
   gnome-virtual-display fix-session   # frozen desktop: restarts GDM (login screen)
   gnome-virtual-display login-guard   # no session: restarts Sunshine if its start failed (service)
 
+  gnome-virtual-display install [--system [install.sh options]]
+                                      # writes the config file if absent; --system runs install.sh (sudo,
+                                      # units, udev, Sunshine entries)
+  gnome-virtual-display uninstall [--system] [--purge]   # --system undoes install.sh; --purge deletes the config
+  gnome-virtual-display doctor [--json]     # read-only checks of the installation
+  gnome-virtual-display status [--json]     # config file and units
+  gnome-virtual-display config [--path]     # the settings in use
+
 Configuration: ~/.config/gnome-virtual-display/config.toml, or the file named
 by $GVD_CONFIG. Every key is optional except `connector`:
 
@@ -272,7 +280,10 @@ def mutter_name(connector):
 
 
 def config_path():
-    return os.path.expanduser(os.environ.get("GVD_CONFIG") or DEFAULT_CONFIG)
+    named = os.environ.get("GVD_CONFIG") or os.environ.get("GNOME_VIRTUAL_DISPLAY_CONFIG")
+    if not named and os.environ.get("GNOME_VIRTUAL_DISPLAY_HOME"):
+        named = os.path.join(os.environ["GNOME_VIRTUAL_DISPLAY_HOME"], "config.toml")
+    return os.path.expanduser(named or DEFAULT_CONFIG)
 
 
 def read_config_file(path):
@@ -3177,8 +3188,119 @@ LOCKED_ACTIONS = ("extend", "on", "only", "remote", "base", "off", "wait", "prep
 UNLOCKED_ACTIONS = ("list", "watch", "fix-session", "reapply", "hold", "sync-apps", "login-guard")
 
 
+# ---------------------------------------------------------------- the verbs every tool has (no display needed)
+COMMON_VERBS = ("install", "uninstall", "doctor", "config", "status")
+USER_UNITS = ("gnome-virtual-display-watch.service", "gnome-virtual-display-session-end.service",
+              "stream-qos-watch.service", "sunshine-login-guard.service")
+CONFIG_STUB = """# gnome-virtual-display settings; the keys are documented in config.example.toml.
+# `gnome-virtual-display install --system` adds the connector it detects.
+"""
+
+
+def _installer(*options):
+    script = os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "install.sh")
+    return subprocess.run([os.path.normpath(script), *options]).returncode
+
+
+def _unit_states():
+    rows = []
+    for unit in USER_UNITS:
+        states = {}
+        for key, question in (("enabled", "is-enabled"), ("active", "is-active")):
+            try:
+                done = subprocess.run(["systemctl", "--user", question, unit], capture_output=True, text=True)
+                states[key] = done.stdout.strip() or "unknown"
+            except OSError:
+                states[key] = "unknown"
+        rows.append({"unit": unit, **states})
+    return rows
+
+
+def _checks():
+    version = sys.version_info
+    out = [("ok" if version >= (3, 11) else "failure", "python", f"{version.major}.{version.minor}")]
+    path = config_path()
+    try:
+        settings = read_config_file(path)
+        _validated(settings)
+    except ConfigError as e:
+        return out + [("failure", "config", str(e))]
+    connector = settings.get("connector")
+    out.append(("ok" if connector else "failure", "connector",
+                connector or f"none in {path}: run `gnome-virtual-display install --system`"))
+    helper = settings.get("helper") or CONFIG_KEYS["helper"][0]
+    present = os.path.exists(os.path.expanduser(helper))
+    out.append(("ok" if present else "failure", "root helper", helper if present else f"{helper} is not installed"))
+    watch = _unit_states()[0]["active"]
+    out.append(("ok" if watch == "active" else "warning", "watch service", watch))
+    return out
+
+
+def common_verb(verb, options):
+    flags = set(options)
+    path = config_path()
+    if verb == "install":
+        if "--system" in flags:
+            return _installer(*[o for o in options if o != "--system"])
+        os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+        try:
+            with open(path, "x", encoding="utf-8") as f:
+                f.write(CONFIG_STUB)
+            print(f"config written: {path}")
+        except FileExistsError:
+            print(f"config kept: {path}")
+        print("Nothing else changed. The root helper, sudo rules and units: gnome-virtual-display install --system")
+        return 0
+    allowed = {"uninstall": {"--system", "--purge"}, "config": {"--path"}}.get(verb, {"--json"})
+    if flags - allowed:
+        print(f"{verb}: unknown option {' '.join(sorted(flags - allowed))}", file=sys.stderr)
+        return 2
+    if verb == "uninstall":
+        if "--system" in flags:
+            code = _installer("--uninstall")
+            if code:
+                return code
+        else:
+            print("Nothing removed: units and root files go with `gnome-virtual-display uninstall --system`.")
+        if "--purge" in flags and os.path.exists(path):
+            os.unlink(path)
+            print(f"config removed: {path}")
+        return 0
+    if verb == "config":
+        if "--path" in flags:
+            print(path)
+            return 0
+        try:
+            values = _validated(read_config_file(path))
+        except ConfigError as e:
+            print(e, file=sys.stderr)
+            return 2
+        print(f"file: {path}")
+        for key, value in values.items():
+            print(f"{key} = {json.dumps(value)}")
+        return 0
+    if verb == "status":
+        rows = _unit_states()
+        if "--json" in flags:
+            print(json.dumps({"tool": "gnome-virtual-display", "config": path, "units": rows}))
+        else:
+            print(f"config: {path}")
+            for row in rows:
+                print(f"{row['unit']}: {row['enabled']}, {row['active']}")
+        return 0
+    results = _checks()
+    if "--json" in flags:
+        print(json.dumps([{"status": s, "name": n, "detail": d} for s, n, d in results]))
+    else:
+        for status, name, detail in results:
+            print(f"[{status}] {name}: {detail}")
+    return 1 if any(s == "failure" for s, _, _ in results) else 0
+
+
 def main(argv):
     action = argv[1] if len(argv) > 1 else "list"
+    if action in COMMON_VERBS:
+        return common_verb(action, argv[2:])
     if action not in LOCKED_ACTIONS and action not in UNLOCKED_ACTIONS:
         return usage()
     try:
@@ -3260,4 +3382,7 @@ def run(argv):
 
 
 if __name__ == "__main__":
+    if sys.argv[1:] in (["-h"], ["--help"]):  # asked for: not a usage error
+        usage()
+        sys.exit(0)
     sys.exit(run(sys.argv))

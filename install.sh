@@ -275,8 +275,20 @@ if [ ! -f "$CONF_DIR/config.toml" ]; then
   sed "s/^connector = .*/connector = \"$CONNECTOR\"/; s/^sunshine_unit = .*/sunshine_unit = \"$SUNSHINE_UNIT\"/;
        s/^match_client = .*/match_client = $MATCH/" "$REPO/config.example.toml" > "$CONF_DIR/config.toml"
 else
-  sed -i -E "s/^[[:space:]]*connector[[:space:]]*=.*/connector = \"$CONNECTOR\"/" "$CONF_DIR/config.toml"
-  [ -z "$EDID$MODE" ] || sed -i -E "s/^[[:space:]]*match_client[[:space:]]*=.*/match_client = false/" "$CONF_DIR/config.toml"
+  if grep -qE '^[[:space:]]*connector[[:space:]]*=' "$CONF_DIR/config.toml"; then
+    sed -i -E "s/^[[:space:]]*connector[[:space:]]*=.*/connector = \"$CONNECTOR\"/" "$CONF_DIR/config.toml"
+  else  # a file written by `gnome-virtual-display install`, or by hand without it
+    printf '\nconnector = "%s"\n' "$CONNECTOR" >> "$CONF_DIR/config.toml"
+    grep -qE '^[[:space:]]*sunshine_unit[[:space:]]*=' "$CONF_DIR/config.toml" \
+      || printf 'sunshine_unit = "%s"\n' "$SUNSHINE_UNIT" >> "$CONF_DIR/config.toml"
+  fi
+  if [ -n "$EDID$MODE" ]; then
+    if grep -qE '^[[:space:]]*match_client[[:space:]]*=' "$CONF_DIR/config.toml"; then
+      sed -i -E "s/^[[:space:]]*match_client[[:space:]]*=.*/match_client = false/" "$CONF_DIR/config.toml"
+    else
+      echo 'match_client = false' >> "$CONF_DIR/config.toml"
+    fi
+  fi
 fi
 # --no-sunshine-config: apps.json is never touched, not even later by `reapply` or the watcher.
 MANAGE=$([ $SUNSHINE_CONFIG = 1 ] && echo true || echo false)

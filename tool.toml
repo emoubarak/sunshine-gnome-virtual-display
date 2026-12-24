@@ -1,0 +1,6 @@
+name = "gnome-virtual-display"
+summary = "A virtual monitor matching the Moonlight client, for Sunshine on GNOME Wayland."
+command = "host/gnome-virtual-display"
+skill = "skills/gnome-virtual-display"
+approvals = false
+engine = false

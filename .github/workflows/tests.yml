@@ -17,3 +17,4 @@ jobs:
       - run: /usr/bin/python3 tests/test_session.py
       - run: /usr/bin/python3 tests/test_make_edid.py
       - run: /usr/bin/python3 tests/test_moonlight_lan.py
+      - run: /usr/bin/python3 tests/test_verbs.py

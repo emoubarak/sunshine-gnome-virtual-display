@@ -166,11 +166,21 @@ gnome-virtual-display scale 1.0 DP-1        # a physical monitor (same as GNOME 
 gnome-virtual-display rotate left DP-1
 ```
 
-## Commands
+## Use
 
 `gnome-virtual-display list | extend | only | remote | base | scale N [OUTPUT] | rotate R [OUTPUT] |
 off | fix-session | sync-apps`. The Sunshine entries use `prep MODE`, `wait MODE`, `hold` and
 `undo`; the user service runs `boot` and `watch`, and Sunshine `reapply` when it starts. Logs: `journalctl -t gnome-virtual-display` and `journalctl -t stream-qos`.
+
+| Command | What it does |
+|---|---|
+| `install` | writes the config file if absent, nothing else |
+| `install --system [options]` | runs `install.sh`: root helper, sudo rules, udev, units, Sunshine entries |
+| `uninstall --system [--purge]` | undoes it; `--purge` also deletes the config file |
+| `doctor [--json]`, `status [--json]`, `config [--path]` | read-only checks, units, settings |
+
+The environment variables `GVD_CONFIG` or `GNOME_VIRTUAL_DISPLAY_CONFIG` name the config file, and
+`GNOME_VIRTUAL_DISPLAY_HOME` its folder (set them for the units too; `install.sh` writes the default folder).
 
 ## Uninstall
 
@@ -195,6 +205,9 @@ welcome.
 - Owns: the virtual monitor, its mode and placement during a stream, and restoring your layout afterwards.
 - Does not: stream (Sunshine does), display the stream (Moonlight does), or support NVIDIA outputs.
 - Needs Sunshine on the host.
+
+## Works with
+
 - Works with `eu-stack` to identify an Xwayland freeze. Without it, the freeze is only reported as probable.
 - Works with the optional download shaping (`--stream-qos`) and the client GNOME extension. Without them, streaming works as usual.
 
@@ -209,6 +222,7 @@ python3 tests/test_layout.py        # layout rules, never a mirror, restore
 python3 tests/test_session.py       # stream lifecycle, apps.json, connector detection
 python3 tests/test_make_edid.py     # EDID generation
 python3 tests/test_moonlight_lan.py # client launcher
+python3 tests/test_verbs.py         # install, doctor, config, status in a throwaway HOME
 ```
 
 These run without a display, GPU or Sunshine, and GitHub Actions runs them on every push. Two more checks need a GNOME
