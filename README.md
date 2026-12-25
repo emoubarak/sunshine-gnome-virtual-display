@@ -1,68 +1,14 @@
 # sunshine-gnome-virtual-display
 
-For GNOME Wayland users of Sunshine and Moonlight: streams the desktop on a **virtual monitor** that matches the
-client, with no dummy plug. The laptop or tablet becomes an extra screen next to your monitors, or the only screen of
-the host, and the previous layout comes back when the stream ends.
+![Moonlight opens Extend on a laptop: a virtual monitor at the laptop's 2400x1600 @ 120 Hz appears to the right of the host's monitor and takes the top bar, a window is dragged onto it and shows on the laptop, and Quit puts the desk back](docs/images/extend.gif)
 
 [![tests](https://github.com/emoubarak/sunshine-gnome-virtual-display/actions/workflows/tests.yml/badge.svg)](https://github.com/emoubarak/sunshine-gnome-virtual-display/actions/workflows/tests.yml)
 
-![Moonlight opens Extend on a laptop: a virtual monitor at the laptop's 2400x1600 @ 120 Hz appears to the right of the host's monitor and takes the top bar, a window is dragged onto it and shows on the laptop, and Quit puts the desk back](docs/images/extend.gif)
+**Turn a laptop, tablet or TV into an extra screen of your GNOME Wayland PC, at its own resolution, with no dummy plug.**
 
-- **One installer.** `./install.sh` finds a free output on your GPU, writes the sudo rules, the
-  services and the Sunshine settings, and adds three entries to Moonlight.
-- **The client's resolution, every time.** Before each stream the virtual monitor takes the
-  resolution and refresh rate the Moonlight client asked for (2400x1600 at 120 Hz on a laptop,
-  2532x1170 on a phone, 3840x2160 at 60 Hz on a TV).
-- **Extend with any number of monitors.** The virtual monitor is placed to the right of your
-  rightmost monitor, vertically centred, so the pointer crosses on the whole edge. Your monitors
-  keep their position, rotation, scale and primary role; every layout is fitted to Mutter's rules
-  (no overlap, no gap, origin at 0,0) before it is applied.
-- **Restores the layout.** When the stream ends (even when the client vanishes), the virtual
-  monitor is switched off and your monitors get back the layout they had before the stream,
-  primary monitor included. Outside streams you change your monitors in GNOME Settings as usual.
-- **Works around GNOME behaviour**: login screen on the right monitor, Mutter's 20 s "keep changes?"
-  revert, Xwayland freezes, Sunshine staying stuck on an app. See [how it works](docs/how-it-works.md).
-- **Wi-Fi hosts.** Optional download shaping during streams and a Moonlight launcher that keeps
-  the LAN path instead of a VPN. Measured with downloads running: 42 ms of network latency through the VPN, 5 to 9 ms
-  with both. See [network](docs/network.md).
-
-## Moonlight entries
-
-![The three entries: Extend adds the virtual monitor to the right of your monitors, Virtual only and Remote keep it alone with your monitors off, Remote at 60 Hz](docs/images/modes.svg)
-
-| Entry | What you get |
-|---|---|
-| **Extend** | your monitors + the virtual one on the right; the virtual one is primary (top bar, dock) |
-| **Virtual only** | the virtual monitor alone, your physical monitors off; the host desktop is exactly the client's screen |
-| **Remote** | the virtual monitor alone at 60 Hz, for streams over the internet (lower the bitrate and frame rate in the client) |
-
-**Extend** is only listed when a physical monitor is plugged into the host: without one there is
-nothing to extend. It comes back by itself when a monitor is plugged in (Sunshine is restarted
-between streams to load the change).
-
-Each connection takes the resolution and refresh rate of the client that opens it, also right
-after a dropped stream: a client that comes back from another screen (a laptop moved from its
-monitor to its own panel) gets its new resolution, on the layout kept for the reconnection.
-
-## Requirements
-
-- GNOME on Wayland (tested with GNOME 50).
-- **Secure Boot on or off.** Off, the EDID is injected through debugfs. On (kernel lockdown), debugfs
-  is closed and the tool goes through the `drm.edid_firmware` parameter, sysfs and a udev rule
-  instead; the chosen port then stays forced off between streams on amdgpu, so a monitor plugged into
-  it is ignored until a reboot (see [how it works](docs/how-it-works.md#with-secure-boot-kernel-lockdown)).
-- An **AMD or Intel GPU** with one free DisplayPort or HDMI output (nothing plugged in it; on Intel,
-  an HDMI one). The EDID
-  is injected through the kernel's DRM layer, which the NVIDIA proprietary driver bypasses. A
-  machine with an NVIDIA card next to an AMD or Intel one works: the virtual monitor goes on the
-  AMD/Intel side.
-- [Sunshine](https://github.com/LizardByte/Sunshine) installed as a user service, with KMS capture
-  allowed (`cap_sys_admin`, done by the Sunshine packages).
-- Python 3.11+ with PyGObject, `sudo`, debugfs mounted at `/sys/kernel/debug` when Secure Boot is off (default on Fedora,
-  Ubuntu, Arch).
-- For the optional shaping: `tc` with the `sch_cake` and `ifb` modules (stock kernels have them).
-- Optional: `eu-stack` (elfutils), used to recognise an Xwayland freeze (see
-  [how it works](docs/how-it-works.md#xwayland-freeze)).
+- A **virtual monitor** for Sunshine and Moonlight that takes each client's resolution and refresh rate.
+- Extend next to your monitors, or use it as the only screen; your layout comes back when the stream ends.
+- One installer writes the sudo rules, services, Sunshine settings and three Moonlight entries.
 
 ## Install
 
@@ -102,6 +48,64 @@ with nothing plugged in has no link rate there and only offers 640x480. Any conn
 ports that only exist when a dock or a USB-C device is attached. Use the kernel's name (`DP-2`,
 `HDMI-A-1`); GNOME calls the latter `HDMI-1`, the tool translates. To list them:
 `for c in /sys/class/drm/card*-*; do echo "$(basename $c) $(cat $c/status)"; done`.
+
+### Requirements
+
+- GNOME on Wayland (tested with GNOME 50).
+- **Secure Boot on or off.** Off, the EDID is injected through debugfs. On (kernel lockdown), debugfs
+  is closed and the tool goes through the `drm.edid_firmware` parameter, sysfs and a udev rule
+  instead; the chosen port then stays forced off between streams on amdgpu, so a monitor plugged into
+  it is ignored until a reboot (see [how it works](docs/how-it-works.md#with-secure-boot-kernel-lockdown)).
+- An **AMD or Intel GPU** with one free DisplayPort or HDMI output (nothing plugged in it; on Intel,
+  an HDMI one). The EDID
+  is injected through the kernel's DRM layer, which the NVIDIA proprietary driver bypasses. A
+  machine with an NVIDIA card next to an AMD or Intel one works: the virtual monitor goes on the
+  AMD/Intel side.
+- [Sunshine](https://github.com/LizardByte/Sunshine) installed as a user service, with KMS capture
+  allowed (`cap_sys_admin`, done by the Sunshine packages).
+- Python 3.11+ with PyGObject, `sudo`, debugfs mounted at `/sys/kernel/debug` when Secure Boot is off (default on Fedora,
+  Ubuntu, Arch).
+- For the optional shaping: `tc` with the `sch_cake` and `ifb` modules (stock kernels have them).
+- Optional: `eu-stack` (elfutils), used to recognise an Xwayland freeze (see
+  [how it works](docs/how-it-works.md#xwayland-freeze)).
+
+## Features
+
+- **One installer.** `./install.sh` finds a free output on your GPU, writes the sudo rules, the
+  services and the Sunshine settings, and adds three entries to Moonlight.
+- **The client's resolution, every time.** Before each stream the virtual monitor takes the
+  resolution and refresh rate the Moonlight client asked for (2400x1600 at 120 Hz on a laptop,
+  2532x1170 on a phone, 3840x2160 at 60 Hz on a TV).
+- **Extend with any number of monitors.** The virtual monitor is placed to the right of your
+  rightmost monitor, vertically centred, so the pointer crosses on the whole edge. Your monitors
+  keep their position, rotation, scale and primary role; every layout is fitted to Mutter's rules
+  (no overlap, no gap, origin at 0,0) before it is applied.
+- **Restores the layout.** When the stream ends (even when the client vanishes), the virtual
+  monitor is switched off and your monitors get back the layout they had before the stream,
+  primary monitor included. Outside streams you change your monitors in GNOME Settings as usual.
+- **Works around GNOME behaviour**: login screen on the right monitor, Mutter's 20 s "keep changes?"
+  revert, Xwayland freezes, Sunshine staying stuck on an app. See [how it works](docs/how-it-works.md).
+- **Wi-Fi hosts.** Optional download shaping during streams and a Moonlight launcher that keeps
+  the LAN path instead of a VPN. Measured with downloads running: 42 ms of network latency through the VPN, 5 to 9 ms
+  with both. See [network](docs/network.md).
+
+## Moonlight entries
+
+![The three entries: Extend adds the virtual monitor to the right of your monitors, Virtual only and Remote keep it alone with your monitors off, Remote at 60 Hz](docs/images/modes.svg)
+
+| Entry | What you get |
+|---|---|
+| **Extend** | your monitors + the virtual one on the right; the virtual one is primary (top bar, dock) |
+| **Virtual only** | the virtual monitor alone, your physical monitors off; the host desktop is exactly the client's screen |
+| **Remote** | the virtual monitor alone at 60 Hz, for streams over the internet (lower the bitrate and frame rate in the client) |
+
+**Extend** is only listed when a physical monitor is plugged into the host: without one there is
+nothing to extend. It comes back by itself when a monitor is plugged in (Sunshine is restarted
+between streams to load the change).
+
+Each connection takes the resolution and refresh rate of the client that opens it, also right
+after a dropped stream: a client that comes back from another screen (a laptop moved from its
+monitor to its own panel) gets its new resolution, on the layout kept for the reconnection.
 
 ## Client settings (Moonlight)
 
